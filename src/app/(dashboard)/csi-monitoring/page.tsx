@@ -5,8 +5,8 @@ import { FilterBar, DateRangeFilter, Segmented, FILTER_TRIGGER } from '@/compone
 import { useState, useEffect, useRef, Fragment } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAllRows } from '@/lib/supabase/fetch-all'
-import { parseDrNumbers } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
+import { parseDrNumbers, cn } from '@/lib/utils'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -36,7 +36,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   Cell, Legend, AreaChart, Area,
 } from 'recharts'
-import { confirmRemoveLine } from '@/components/ui/confirm'
+import { confirmRemoveLine, confirmAction } from '@/components/ui/confirm'
 import { deleteWithUndo } from '@/lib/delete-with-undo'
 
 interface ItemOption { item_name: string; unit_of_measure: string; selling_price: number | null }
@@ -223,7 +223,7 @@ export default function CSIMonitoringPage() {
   const [itemSearchIdx, setItemSearchIdx] = useState<number | null>(null)
   const [dragItemIndex, setDragItemIndex] = useState<number | null>(null)
   const [uploadingAttachmentSi, setUploadingAttachmentSi] = useState<string | null>(null)
-  const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null)
+  const [previewAttachment, setPreviewAttachment] = useState<{ number: string; url: string } | null>(null)
   const [itemQuery, setItemQuery] = useState('')
   const [addItemOpen, setAddItemOpen] = useState(false)
   const [newItemForm, setNewItemForm] = useState({ item_name: '', unit_of_measure: '', selling_price: '', attribute: '' })
@@ -341,12 +341,27 @@ export default function CSIMonitoringPage() {
       const { error } = await supabase.from('csi_records').update({ attachment_url: url }).eq('si_number', siNumber)
       if (error) { toast.error(getErrorMessage(error)); return }
       setRecords(prev => prev.map(r => r.si_number === siNumber ? { ...r, attachment_url: url } : r))
-      toast.success(`Photo attached to SI ${siNumber}`)
+      setPreviewAttachment(prev => prev && prev.number === siNumber ? { number: siNumber, url } : prev)
+      toast.success(`Photo ${previewAttachment?.number === siNumber ? 'replaced on' : 'attached to'} SI ${siNumber}`)
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, 'Failed to upload image'))
     } finally {
       setUploadingAttachmentSi(null)
     }
+  }
+
+  async function removeSiAttachment(siNumber: string) {
+    const ok = await confirmAction({
+      title: 'Remove photo?',
+      description: `The attached photo will be removed from SI ${siNumber}.`,
+      confirmLabel: 'Remove',
+    })
+    if (!ok) return
+    const { error } = await supabase.from('csi_records').update({ attachment_url: null }).eq('si_number', siNumber)
+    if (error) { toast.error(getErrorMessage(error)); return }
+    setRecords(prev => prev.map(r => r.si_number === siNumber ? { ...r, attachment_url: null } : r))
+    setPreviewAttachment(null)
+    toast.success(`Photo removed from SI ${siNumber}`)
   }
 
   async function toggleCsiPortalVisibility(clientId: string, current: boolean) {
@@ -1914,9 +1929,9 @@ export default function CSIMonitoringPage() {
                           {group.attachment_url ? (
                             <button
                               type="button"
-                              onClick={() => setPreviewAttachmentUrl(group.attachment_url)}
+                              onClick={() => setPreviewAttachment({ number: group.si_number, url: group.attachment_url! })}
                               className="h-9 w-9 mx-auto rounded border overflow-hidden block"
-                              title="View attached photo"
+                              title="View, replace or remove photo"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img src={group.attachment_url} alt={`SI ${group.si_number} attachment`} className="h-full w-full object-cover" />
@@ -2273,14 +2288,44 @@ export default function CSIMonitoringPage() {
       </Dialog>
 
       {/* Attachment Preview */}
-      <Dialog open={previewAttachmentUrl !== null} onOpenChange={o => { if (!o) setPreviewAttachmentUrl(null) }}>
+      <Dialog open={previewAttachment !== null} onOpenChange={o => { if (!o && uploadingAttachmentSi === null) setPreviewAttachment(null) }}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>SI Attachment</DialogTitle>
+            <DialogTitle>SI {previewAttachment?.number} Attachment</DialogTitle>
           </DialogHeader>
-          {previewAttachmentUrl && (
+          {previewAttachment && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewAttachmentUrl} alt="SI attachment" className="w-full max-h-[70vh] object-contain rounded-lg border" />
+            <img src={previewAttachment.url} alt="SI attachment" className="w-full max-h-[70vh] object-contain rounded-lg border" />
+          )}
+          {previewAttachment && (
+            <DialogFooter className="gap-2 sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                disabled={uploadingAttachmentSi !== null}
+                onClick={() => removeSiAttachment(previewAttachment.number)}
+              >
+                <Trash2 className="h-4 w-4 mr-1.5" /> Remove photo
+              </Button>
+              <label className={cn(buttonVariants({ variant: 'outline' }), uploadingAttachmentSi !== null ? 'pointer-events-none opacity-50' : 'cursor-pointer')}>
+                  {uploadingAttachmentSi === previewAttachment.number
+                    ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                    : <Camera className="h-4 w-4 mr-1.5" />}
+                  {uploadingAttachmentSi === previewAttachment.number ? 'Uploading…' : 'Replace photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingAttachmentSi !== null}
+                    onChange={e => {
+                      const f = e.target.files?.[0]
+                      if (f) uploadSiAttachment(previewAttachment.number, f)
+                      e.target.value = ''
+                    }}
+                  />
+              </label>
+            </DialogFooter>
           )}
         </DialogContent>
       </Dialog>

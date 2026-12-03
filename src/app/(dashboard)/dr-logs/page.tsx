@@ -5,7 +5,7 @@ import { CalendarDays } from 'lucide-react'
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -30,8 +30,8 @@ import { format, parseISO } from 'date-fns'
 import { useSearchContext } from '@/context/search-context'
 import { usePersistedState } from '@/lib/use-persisted-state'
 import { uploadImageToDrive } from '@/lib/upload-image'
-import { parseDrNumbers } from '@/lib/utils'
-import { confirmRemoveLine } from '@/components/ui/confirm'
+import { parseDrNumbers, cn } from '@/lib/utils'
+import { confirmRemoveLine, confirmAction } from '@/components/ui/confirm'
 
 interface Supplier { id: string; company_name: string }
 interface Client {
@@ -175,7 +175,7 @@ export default function DRLogsPage() {
   const [drActiveTab, setDrActiveTab] = useState<'form' | 'preview'>('form')
   const [companyInfo, setCompanyInfo] = useState<{ company_name: string; address: string; phone: string; email: string; tin: string } | null>(null)
   const [itemSearches, setItemSearches] = useState<Record<number, string>>({})
-  const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null)
+  const [previewAttachment, setPreviewAttachment] = useState<{ number: string; url: string } | null>(null)
   const [uploadingAttachmentDr, setUploadingAttachmentDr] = useState<string | null>(null)
   const [itemDropdowns, setItemDropdowns] = useState<Record<number, boolean>>({})
   const [drNumberOptions, setDrNumberOptions] = useState<{ value: string; tag: 'current' | 'next' | 'missing' }[]>([])
@@ -489,12 +489,27 @@ export default function DRLogsPage() {
       const { error } = await supabase.from('dr_logs').update({ attachment_url: url }).eq('dr_number', drNumber)
       if (error) { toast.error(getErrorMessage(error)); return }
       setLogs(prev => prev.map(l => l.dr_number === drNumber ? { ...l, attachment_url: url } : l))
-      toast.success(`Photo attached to DR ${drNumber}`)
+      setPreviewAttachment(prev => prev && prev.number === drNumber ? { number: drNumber, url } : prev)
+      toast.success(`Photo ${previewAttachment?.number === drNumber ? 'replaced on' : 'attached to'} DR ${drNumber}`)
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, 'Failed to upload image'))
     } finally {
       setUploadingAttachmentDr(null)
     }
+  }
+
+  async function removeDrAttachment(drNumber: string) {
+    const ok = await confirmAction({
+      title: 'Remove photo?',
+      description: `The attached photo will be removed from DR ${drNumber}.`,
+      confirmLabel: 'Remove',
+    })
+    if (!ok) return
+    const { error } = await supabase.from('dr_logs').update({ attachment_url: null }).eq('dr_number', drNumber)
+    if (error) { toast.error(getErrorMessage(error)); return }
+    setLogs(prev => prev.map(l => l.dr_number === drNumber ? { ...l, attachment_url: null } : l))
+    setPreviewAttachment(null)
+    toast.success(`Photo removed from DR ${drNumber}`)
   }
 
   // Suggests the next sequential DR number after the highest one used so far (within its
@@ -1075,9 +1090,9 @@ export default function DRLogsPage() {
                             {log.attachment_url ? (
                               <button
                                 type="button"
-                                onClick={() => setPreviewAttachmentUrl(log.attachment_url)}
+                                onClick={() => setPreviewAttachment({ number: log.dr_number, url: log.attachment_url! })}
                                 className="h-9 w-9 mx-auto rounded border overflow-hidden block"
-                                title="View attached photo"
+                                title="View, replace or remove photo"
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img src={log.attachment_url} alt={`DR ${log.dr_number} attachment`} className="h-full w-full object-cover" />
@@ -1624,14 +1639,44 @@ export default function DRLogsPage() {
       </Dialog>
 
       {/* Attachment Preview */}
-      <Dialog open={previewAttachmentUrl !== null} onOpenChange={o => { if (!o) setPreviewAttachmentUrl(null) }}>
+      <Dialog open={previewAttachment !== null} onOpenChange={o => { if (!o && uploadingAttachmentDr === null) setPreviewAttachment(null) }}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>DR Attachment</DialogTitle>
+            <DialogTitle>DR {previewAttachment?.number} Attachment</DialogTitle>
           </DialogHeader>
-          {previewAttachmentUrl && (
+          {previewAttachment && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewAttachmentUrl} alt="DR attachment" className="w-full max-h-[70vh] object-contain rounded-lg border" />
+            <img src={previewAttachment.url} alt="DR attachment" className="w-full max-h-[70vh] object-contain rounded-lg border" />
+          )}
+          {previewAttachment && (
+            <DialogFooter className="gap-2 sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                disabled={uploadingAttachmentDr !== null}
+                onClick={() => removeDrAttachment(previewAttachment.number)}
+              >
+                <Trash2 className="h-4 w-4 mr-1.5" /> Remove photo
+              </Button>
+              <label className={cn(buttonVariants({ variant: 'outline' }), uploadingAttachmentDr !== null ? 'pointer-events-none opacity-50' : 'cursor-pointer')}>
+                  {uploadingAttachmentDr === previewAttachment.number
+                    ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                    : <Camera className="h-4 w-4 mr-1.5" />}
+                  {uploadingAttachmentDr === previewAttachment.number ? 'Uploading…' : 'Replace photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingAttachmentDr !== null}
+                    onChange={e => {
+                      const f = e.target.files?.[0]
+                      if (f) uploadDrAttachment(previewAttachment.number, f)
+                      e.target.value = ''
+                    }}
+                  />
+              </label>
+            </DialogFooter>
           )}
         </DialogContent>
       </Dialog>
