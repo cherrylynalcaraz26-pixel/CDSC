@@ -32,6 +32,8 @@ import { usePersistedState } from '@/lib/use-persisted-state'
 import { uploadImageToDrive } from '@/lib/upload-image'
 import { runActivity } from '@/lib/activity'
 import { AttachmentPhotoField } from '@/components/attachment-photo-field'
+import { usePagination } from '@/lib/use-pagination'
+import { TablePager } from '@/components/ui/table-pager'
 import { parseDrNumbers, cn } from '@/lib/utils'
 import { confirmRemoveLine, confirmAction } from '@/components/ui/confirm'
 
@@ -481,6 +483,10 @@ export default function DRLogsPage() {
       case 'status': return row.log.status ?? ''
     }
   })
+
+  // Pagination (rows per page is remembered per view).
+  const logPager = usePagination(sortedFiltered, 'dr-logs:by-dr', [search, statusFilter, clientFilter, yearFilter, drLogSortKey, drLogSortDir])
+  const itemPager = usePagination(sortedItemsFlat, 'dr-logs:all-items', [search, statusFilter, clientFilter, yearFilter, drItemSortKey, drItemSortDir])
 
   function toggleExpand(id: string) {
     setExpandedId(prev => prev === id ? null : id)
@@ -1051,7 +1057,7 @@ export default function DRLogsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-            {viewMode === 'by-dr' ? (
+            {viewMode === 'by-dr' ? (<>
               <Table containerClassName="max-h-[600px] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-background">
                   <TableRow>
@@ -1079,7 +1085,7 @@ export default function DRLogsPage() {
                         No DR logs found. Click <strong>New DR Log</strong> to add one.
                       </TableCell>
                     </TableRow>
-                  ) : sortedFiltered.map((log, i) => {
+                  ) : logPager.pageItems.map((log, i) => {
                     const sc = STATUS_CFG[log.status] ?? STATUS_CFG.received
                     const isExpanded = expandedId === log.id
                     const logItems = getItems(log.dr_number)
@@ -1093,7 +1099,7 @@ export default function DRLogsPage() {
                           className="cursor-pointer hover:bg-red-50/40 transition-colors"
                           onClick={() => toggleExpand(log.id)}
                         >
-                          <TableCell className="text-sm text-muted-foreground">{i + 1}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{logPager.start + i + 1}</TableCell>
                           <TableCell className="text-sm whitespace-nowrap">
                             {format(parseISO(log.dr_date), 'MM/dd/yyyy')}
                           </TableCell>
@@ -1254,9 +1260,10 @@ export default function DRLogsPage() {
                   })}
                 </TableBody>
               </Table>
-            ) : (
+              {!loading && <TablePager {...logPager} noun="DRs" />}
+            </>) : (
               (() => {
-                return (
+                return (<>
                   <Table containerClassName="max-h-[600px] overflow-y-auto">
                     <TableHeader className="sticky top-0 z-10 bg-background">
                       <TableRow>
@@ -1283,11 +1290,11 @@ export default function DRLogsPage() {
                             No item records found.
                           </TableCell>
                         </TableRow>
-                      ) : sortedItemsFlat.map((row, i) => {
+                      ) : itemPager.pageItems.map((row, i) => {
                         const sc = STATUS_CFG[row.log.status] ?? STATUS_CFG.received
                         return (
                           <TableRow key={`${row.id ?? i}-flat`}>
-                            <TableCell className="text-sm text-muted-foreground">{i + 1}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{itemPager.start + i + 1}</TableCell>
                             <TableCell className="font-mono text-sm font-semibold text-red-600">{row.dr_number}</TableCell>
                             <TableCell className="text-sm whitespace-nowrap">
                               {format(parseISO(row.log.dr_date), 'MM/dd/yyyy')}
@@ -1304,6 +1311,8 @@ export default function DRLogsPage() {
                       })}
                     </TableBody>
                   </Table>
+                  {!loading && <TablePager {...itemPager} noun="item lines" />}
+                  </>
                 )
               })()
             )}

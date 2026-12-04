@@ -34,6 +34,8 @@ import { sendEmail, htmlToPdfBase64 } from '@/lib/send-email'
 import { uploadImageToDrive } from '@/lib/upload-image'
 import { runActivity } from '@/lib/activity'
 import { AttachmentPhotoField } from '@/components/attachment-photo-field'
+import { usePagination } from '@/lib/use-pagination'
+import { TablePager } from '@/components/ui/table-pager'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   Cell, Legend, AreaChart, Area,
@@ -808,6 +810,11 @@ export default function CSIMonitoringPage() {
   const sortedFiltered = [...filtered].sort((a, b) => compareBySortOption(sortOption,
     { date: a.si_date, si: a.si_number, amount: Number(a.amount) || 0, client: a.client_name ?? '' },
     { date: b.si_date, si: b.si_number, amount: Number(b.amount) || 0, client: b.client_name ?? '' }))
+
+  // Pagination (rows per page is remembered per view).
+  const pagerReset = [search, clientFilter, dateFrom, dateTo, sortOption]
+  const siPager = usePagination(sortedSiGroups, 'csi-monitoring:by-si', pagerReset)
+  const itemPager = usePagination(sortedFiltered, 'csi-monitoring:all-items', pagerReset)
 
   // CSI vs DR cross-reference — hoisted out of the view render so the toolbar Print
   // button can print this same data when that view is active, instead of always
@@ -1875,7 +1882,7 @@ export default function CSIMonitoringPage() {
                   </div>
                 </div>
               )
-            })() : viewMode === 'by-si' ? (
+            })() : viewMode === 'by-si' ? (<>
               <Table containerClassName="max-h-[620px] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-background">
                   <TableRow>
@@ -1914,7 +1921,7 @@ export default function CSIMonitoringPage() {
                         No records found. Click <strong>New Record</strong> to add one.
                       </TableCell>
                     </TableRow>
-                  ) : sortedSiGroups.map((group, i) => (
+                  ) : siPager.pageItems.map((group, i) => (
                     <Fragment key={group.si_number}>
                       <TableRow
                         className="cursor-pointer hover:bg-red-50/40 transition-colors"
@@ -1927,7 +1934,7 @@ export default function CSIMonitoringPage() {
                             aria-label={`Select SI ${group.si_number}`}
                           />
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{i + 1}</TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{siPager.start + i + 1}</TableCell>
                         <TableCell className="text-sm whitespace-nowrap">
                           {format(parseISO(group.date), 'MMM d, yyyy')}
                         </TableCell>
@@ -2041,7 +2048,8 @@ export default function CSIMonitoringPage() {
                   ))}
                 </TableBody>
               </Table>
-            ) : (
+              {!loading && <TablePager {...siPager} noun="invoices" />}
+            </>) : (<>
               <Table containerClassName="max-h-[620px] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-background">
                   <TableRow>
@@ -2071,9 +2079,9 @@ export default function CSIMonitoringPage() {
                         No records found. Click <strong>New Record</strong> to add one.
                       </TableCell>
                     </TableRow>
-                  ) : sortedFiltered.map((rec, i) => (
+                  ) : itemPager.pageItems.map((rec, i) => (
                     <TableRow key={rec.id}>
-                      <TableCell className="text-sm text-muted-foreground">{i + 1}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{itemPager.start + i + 1}</TableCell>
                       <TableCell className="text-sm whitespace-nowrap">
                         {format(parseISO(rec.si_date), 'MMM d, yyyy')}
                       </TableCell>
@@ -2107,7 +2115,8 @@ export default function CSIMonitoringPage() {
                   ))}
                 </TableBody>
               </Table>
-            )}
+              {!loading && <TablePager {...itemPager} noun="item lines" />}
+            </>)}
         </CardContent>
       </Card>
       }
