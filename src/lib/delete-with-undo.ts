@@ -13,6 +13,7 @@ import { toast } from 'sonner'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { confirmDelete } from '@/components/ui/confirm'
 import { getErrorMessage } from '@/lib/error-message'
+import { runActivity } from '@/lib/activity'
 
 export interface DeleteWithUndoOptions {
   table: string
@@ -31,8 +32,12 @@ export interface DeleteWithUndoOptions {
 }
 
 export async function deleteWithUndo(supabase: SupabaseClient, o: DeleteWithUndoOptions): Promise<boolean> {
-  const key = o.key ?? 'id'
   if (!o.skipConfirm && !(await confirmDelete(o.label, o.warning))) return false
+  return runActivity('deleting', () => doDelete(supabase, o))
+}
+
+async function doDelete(supabase: SupabaseClient, o: DeleteWithUndoOptions): Promise<boolean> {
+  const key = o.key ?? 'id'
 
   const { data: row } = await supabase.from(o.table).select('*').eq(key, o.id).maybeSingle()
   const kids: { table: string; rows: Record<string, unknown>[] }[] = []
@@ -61,7 +66,7 @@ export async function deleteWithUndo(supabase: SupabaseClient, o: DeleteWithUndo
     duration: 8000,
     action: row ? {
       label: 'Undo',
-      onClick: async () => {
+      onClick: () => runActivity('saving', async () => {
         const { error: e1 } = await supabase.from(o.table).insert(row)
         if (e1) { toast.error(getErrorMessage(e1, 'Could not undo')); return }
         for (const k of kids) {
@@ -71,7 +76,7 @@ export async function deleteWithUndo(supabase: SupabaseClient, o: DeleteWithUndo
         }
         toast.success(`${name} restored`)
         await o.onChange?.()
-      },
+      }),
     } : undefined,
   })
   return true

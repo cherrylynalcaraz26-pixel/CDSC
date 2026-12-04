@@ -1,13 +1,13 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
-import { Loader2, CheckCircle2, XCircle, Plus, Save, Trash2 } from 'lucide-react'
+import { Loader2, CheckCircle2, XCircle, Save, Pencil, Trash2 } from 'lucide-react'
 import { subscribeActivity, getActivity, getServerActivity, type ActivityKind } from '@/lib/activity'
 import { cn } from '@/lib/utils'
 
 const LABEL: Record<ActivityKind, { busy: string; done: string; Icon: typeof Save; tone: string }> = {
-  adding:   { busy: 'Adding…',   done: 'Added',   Icon: Plus,   tone: 'from-emerald-500 to-emerald-600' },
-  saving:   { busy: 'Saving…',   done: 'Saved',   Icon: Save,   tone: 'from-blue-500 to-blue-600' },
+  saving:   { busy: 'Saving…',   done: 'Saved',   Icon: Save,   tone: 'from-emerald-500 to-emerald-600' },
+  updating: { busy: 'Updating…', done: 'Updated', Icon: Pencil, tone: 'from-blue-500 to-blue-600' },
   deleting: { busy: 'Deleting…', done: 'Deleted', Icon: Trash2, tone: 'from-rose-500 to-rose-600' },
 }
 

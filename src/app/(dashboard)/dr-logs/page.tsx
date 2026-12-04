@@ -30,6 +30,8 @@ import { format, parseISO } from 'date-fns'
 import { useSearchContext } from '@/context/search-context'
 import { usePersistedState } from '@/lib/use-persisted-state'
 import { uploadImageToDrive } from '@/lib/upload-image'
+import { runActivity } from '@/lib/activity'
+import { AttachmentPhotoField } from '@/components/attachment-photo-field'
 import { parseDrNumbers, cn } from '@/lib/utils'
 import { confirmRemoveLine, confirmAction } from '@/components/ui/confirm'
 
@@ -123,6 +125,7 @@ interface DRForm {
   remarks: string
   status: string
   received_by_name: string
+  attachment_url: string | null
 }
 
 const emptyForm = (): DRForm => ({
@@ -134,6 +137,7 @@ const emptyForm = (): DRForm => ({
   remarks: '',
   status: 'received',
   received_by_name: '',
+  attachment_url: null,
 })
 
 const emptyItem = (): DRItem => ({ dr_number: '', quantity: '', unit: '', item_name: '' })
@@ -564,6 +568,7 @@ export default function DRLogsPage() {
       remarks: log.remarks ?? '',
       status: log.status,
       received_by_name: log.received_by_name ?? '',
+      attachment_url: log.attachment_url ?? null,
     })
     // pre-select the client dropdown by matching company name
     const matchedClient = clients.find(c => c.company_name === log.supplier_name)
@@ -591,7 +596,7 @@ export default function DRLogsPage() {
   }
 
   function handleCancelClick() {
-    const hasData = form.dr_number || form.supplier_name || form.po_number || form.remarks || items.some(it => it.item_name)
+    const hasData = form.dr_number || form.supplier_name || form.po_number || form.remarks || form.attachment_url || items.some(it => it.item_name)
     if (hasData) { setDiscardConfirmOpen(true); return }
     closeForm()
   }
@@ -620,7 +625,13 @@ export default function DRLogsPage() {
     setItems(prev => prev.length === 1 ? [emptyItem()] : prev.filter((_, i) => i !== index))
   }
 
-  async function save() {
+  // One Save/Update click = one "Saved" / "Updated" status, even though saving also
+  // replaces the line items and adjusts warehouse / client stock.
+  function save() {
+    return runActivity(editing ? 'updating' : 'saving', saveLog)
+  }
+
+  async function saveLog() {
     if (!form.dr_number.trim()) { toast.error('DR Number is required'); return }
     if (!form.dr_date) { toast.error('DR Date is required'); return }
     setSaving(true)
@@ -636,6 +647,7 @@ export default function DRLogsPage() {
       remarks: form.remarks || null,
       status: form.status,
       received_by_name: form.received_by_name || null,
+      attachment_url: form.attachment_url,
       updated_at: new Date().toISOString(),
     }
 
@@ -662,6 +674,16 @@ export default function DRLogsPage() {
 
     // Check warehouse stock availability and notify if lacking
     if (clientName && (form.status === 'received' || form.status === 'partial')) {
+      // When editing a DR that was already delivered, its earlier quantities were taken out
+      // of stock and are put back below before the new ones are deducted — count them as
+      // available, otherwise every update of a delivered DR warns "Insufficient stock".
+      const returning = new Map<string, number>()
+      if (editing && (editing.status === 'received' || editing.status === 'partial')) {
+        for (const it of getItems(editing.dr_number)) {
+          const name = it.item_name.trim()
+          returning.set(name, (returning.get(name) ?? 0) + (Number(it.quantity) || 0))
+        }
+      }
       const stockIssues: string[] = []
       for (const it of validItems) {
         const qty = Number(it.quantity) || 0
@@ -672,7 +694,7 @@ export default function DRLogsPage() {
           .eq('item_name', it.item_name.trim())
           .is('client_name', null)
           .maybeSingle()
-        const available = wsRow ? Number(wsRow.quantity) : 0
+        const available = (wsRow ? Number(wsRow.quantity) : 0) + (returning.get(it.item_name.trim()) ?? 0)
         if (available < qty) {
           stockIssues.push(`${it.item_name}: need ${qty} ${it.unit || ''}, available ${available}`)
         }
@@ -872,7 +894,11 @@ export default function DRLogsPage() {
     setSaving(false)
   }
 
-  async function confirmDelete() {
+  function confirmDelete() {
+    return runActivity('deleting', deleteLog)
+  }
+
+  async function deleteLog() {
     if (!deleteId) return
     const log = logs.find(l => l.id === deleteId)
     const { data: savedItems } = log
@@ -886,7 +912,7 @@ export default function DRLogsPage() {
     toast.success('DR Log deleted', {
       action: {
         label: 'Undo',
-        onClick: async () => {
+        onClick: () => runActivity('saving', async () => {
           if (log) {
             const { id: _id, created_at: _ca, ...logRest } = log as any
             await supabase.from('dr_logs').insert(logRest)
@@ -896,7 +922,7 @@ export default function DRLogsPage() {
             }
             load()
           }
-        },
+        }),
       },
     })
   }
@@ -1404,6 +1430,13 @@ export default function DRLogsPage() {
                     <Textarea rows={2} className="resize-y" placeholder="Notes, discrepancies, condition of goods…" value={form.remarks}
                       onChange={e => setForm(f => ({ ...f, remarks: e.target.value }))} />
                   </div>
+                  <AttachmentPhotoField
+                    label="DR Photo"
+                    value={form.attachment_url}
+                    onChange={url => setForm(f => ({ ...f, attachment_url: url }))}
+                    displayName={`DR-${form.dr_number.trim().toUpperCase() || 'new'}`}
+                    folder="DR Attachments"
+                  />
               </div>
 
               {/* RIGHT: Live Preview */}

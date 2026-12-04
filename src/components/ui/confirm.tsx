@@ -12,6 +12,7 @@ import { AlertTriangle, Trash2, HelpCircle } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { armActivity } from '@/lib/activity'
 
 export interface ConfirmOptions {
   title: string
@@ -38,12 +39,15 @@ export function confirmAction(opts: ConfirmOptions): Promise<boolean> {
 }
 
 /** Shorthand for the common "Delete X?" question. */
-export function confirmDelete(what: string, extra?: React.ReactNode) {
-  return confirmAction({
+export async function confirmDelete(what: string, extra?: React.ReactNode) {
+  const ok = await confirmAction({
     title: `Delete ${what}?`,
     description: extra ?? 'You can undo this right after deleting.',
     confirmLabel: 'Delete',
   })
+  // Whatever writes follow (child rows, stock reversals…) show as one "Deleted".
+  if (ok) armActivity('deleting')
+  return ok
 }
 
 /**

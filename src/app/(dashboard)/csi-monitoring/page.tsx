@@ -32,6 +32,8 @@ import { useSearchContext } from '@/context/search-context'
 import { usePersistedState } from '@/lib/use-persisted-state'
 import { sendEmail, htmlToPdfBase64 } from '@/lib/send-email'
 import { uploadImageToDrive } from '@/lib/upload-image'
+import { runActivity } from '@/lib/activity'
+import { AttachmentPhotoField } from '@/components/attachment-photo-field'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   Cell, Legend, AreaChart, Area,
@@ -1011,7 +1013,13 @@ export default function CSIMonitoringPage() {
     toast.success(`Selling price for "${it.item_name}" updated to ${formatPeso(price)} in Configuration`)
   }
 
-  async function save() {
+  // One Save/Update click = one "Saved" / "Updated" status, even though editing
+  // inserts the new lines and then removes the old ones.
+  function save() {
+    return runActivity(editingSiNumber ? 'updating' : 'saving', saveRecord)
+  }
+
+  async function saveRecord() {
     if (!header.si_number.trim()) { toast.error('SI Number is required'); return }
     if (!header.si_date) { toast.error('Date is required'); return }
     const validItems = items.filter(it => it.item_name.trim())
@@ -1244,6 +1252,13 @@ export default function CSIMonitoringPage() {
                       </SelectContent>
                     </Select>
                   </div>
+                  <AttachmentPhotoField
+                    label="CSI Photo"
+                    value={header.attachment_url}
+                    onChange={url => setHeader(h => ({ ...h, attachment_url: url }))}
+                    displayName={`SI-${header.si_number.trim() || 'new'}`}
+                    folder="CSI Attachments"
+                  />
                 </div>
               </div>
 
